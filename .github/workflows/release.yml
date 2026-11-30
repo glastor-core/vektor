@@ -104,7 +104,7 @@ jobs:
 
       - name: Audit Linux release binary (GLASTOR Byte-Gauge)
         if: matrix.target == 'x86_64-unknown-linux-gnu'
-        uses: glastor-core/byte-gauge@c8d4198e424635933a6cd0e1a21d5058e26546e3 # main
+        uses: glastor-core/byte-gauge@a17ad0f0c1b31e26b3c60be41ff2860b017aaab4 # main
         with:
           file-path: target/x86_64-unknown-linux-gnu/release/vektor
           max-size-mb: "25"
