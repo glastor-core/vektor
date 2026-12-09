@@ -517,7 +517,11 @@ fn e2e_cli_sbom_deps_hygiene_pii_and_bench_smoke() {
         .arg("--offline")
         .output()
         .expect("run sbom");
-    assert!(sbom.status.success(), "sbom failed");
+    assert!(
+        sbom.status.success(),
+        "sbom failed: {}",
+        String::from_utf8_lossy(&sbom.stderr)
+    );
     let sbom_json: Value = serde_json::from_slice(&sbom.stdout).expect("sbom json");
     assert_eq!(sbom_json["bomFormat"], "CycloneDX");
     assert_eq!(sbom_json["specVersion"], "1.5");

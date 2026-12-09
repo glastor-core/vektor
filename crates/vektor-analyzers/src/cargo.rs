@@ -85,36 +85,66 @@ pub struct CargoAuditReport {
     pub msrv_conflicts: Vec<MsrvConflict>,
 }
 
+fn detect_host_triple() -> Option<String> {
+    let out = Command::new("rustc").arg("-vV").output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("host:"))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
 fn run_cargo_metadata(workspace_root: &Path, offline: bool) -> Result<String> {
     let manifest = workspace_root.join("Cargo.toml");
     if !manifest.is_file() {
         anyhow::bail!("No Cargo.toml found at {}", manifest.display());
     }
 
-    let mut cmd = Command::new("cargo");
-    cmd.current_dir(workspace_root)
-        .arg("metadata")
-        .arg("--format-version")
-        .arg("1")
-        .arg("--manifest-path")
-        .arg(&manifest);
+    let invoke = |filter_platform: Option<&str>| -> Result<std::process::Output> {
+        let mut cmd = Command::new("cargo");
+        cmd.current_dir(workspace_root)
+            .arg("metadata")
+            .arg("--format-version")
+            .arg("1")
+            .arg("--manifest-path")
+            .arg(&manifest);
+        if offline {
+            cmd.arg("--offline");
+        }
+        if let Some(triple) = filter_platform {
+            cmd.arg("--filter-platform").arg(triple);
+        }
+        cmd.output().with_context(|| {
+            format!(
+                "Failed to execute cargo metadata in {}",
+                workspace_root.display()
+            )
+        })
+    };
+
+    let output = invoke(None)?;
+    if output.status.success() {
+        return String::from_utf8(output.stdout).context("cargo metadata output was not UTF-8");
+    }
+
+    // In single-OS offline CI caches, crates for non-host targets (e.g. windows-sys on Linux)
+    // are not downloaded. Retry with --filter-platform <host> so offline SBOM/deps stays hermetic.
     if offline {
-        cmd.arg("--offline");
+        if let Some(host) = detect_host_triple() {
+            let retry = invoke(Some(&host))?;
+            if retry.status.success() {
+                return String::from_utf8(retry.stdout)
+                    .context("cargo metadata output was not UTF-8");
+            }
+        }
     }
 
-    let output = cmd.output().with_context(|| {
-        format!(
-            "Failed to execute cargo metadata in {}",
-            workspace_root.display()
-        )
-    })?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        anyhow::bail!("cargo metadata failed: {}", stderr.trim());
-    }
-
-    String::from_utf8(output.stdout).context("cargo metadata output was not UTF-8")
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    anyhow::bail!("cargo metadata failed: {}", stderr.trim());
 }
 
 /// Execute `cargo metadata --format-version 1` for `workspace_root` and analyze the result.
